@@ -13,6 +13,14 @@ subsets left a state is dropped if
 import os
 
 
+class Having(dict):
+    """Fills an entry when it is first asked for."""
+
+    def __missing__(self, b):
+        self[b] = c = [n for n in self.rest if not n & b]
+        return c
+
+
 def fewest(U, M, sets):
     grid = ''.join([format(s | 1 << U, 'b') for s in sets])
     cols = [grid[i::U + 1] for i in range(1, U + 1)]
@@ -24,18 +32,14 @@ def fewest(U, M, sets):
     rest = [full ^ int(grid[i::M], 2) for i in range(M)]    # what each subset leaves uncovered
     big = U - min(map(int.bit_count, rest))
     floor = -(-U // big)
-    having = {}                                             # an element's bit -> rest of its subsets
+    having = Having()                                       # an element's bit -> rest of its subsets
+    having.rest = rest
 
     level = [full]
     size = 0
     while 1:
         size += 1
-        after = set()
-        for r in level:
-            b = r & -r
-            if b not in having:
-                having[b] = [n for n in rest if not n & b]
-            after.update([r & n for n in having[b]])
+        after = {r & n for r in level for n in having[r & -r]}
         if 0 in after:
             break
         level = sorted(after, key=int.bit_count)[:16]
@@ -57,11 +61,7 @@ def fewest(U, M, sets):
             after = set()
             add = after.add
             if j > 6:
-                for r in level:
-                    b = r & -r
-                    if b not in having:
-                        having[b] = [n for n in rest if not n & b]
-                    after.update([x for n in having[b] if (x := r & n).bit_count() <= most])
+                after = {x for r in level for n in having[r & -r] if (x := r & n).bit_count() <= most}
             else:
                 if A is None:
                     # a lane is 4, 5, 6 or 8 bits wide; its top bit stays free for the comparison
@@ -85,7 +85,10 @@ def fewest(U, M, sets):
                     top = 1 << w - 1
                     high = one * top
                     reach = [(top - t) * one for t in range(big + 2)]
-                    of = {top << w * (M - 1 - i): n for i, n in enumerate(rest)}
+                    of = [0] * (w * M + 1)
+                    of[w::w] = rest[::-1]                   # by bit_length of a flag
+                    flag = of[:]
+                    flag[w::w] = [top << w * i for i in range(M)]
                     step = [0, 0] + [1 / (t - 1) - 1 / t for t in range(2, big + 2)]
                 for r in level:
                     p = r.bit_count()
@@ -107,8 +110,8 @@ def fewest(U, M, sets):
                     h = g
                     while 1:
                         while h:
-                            b = h & -h
-                            h ^= b
+                            b = h.bit_length()
+                            h ^= flag[b]
                             q &= of[b]
                         if not q:
                             break
@@ -124,13 +127,11 @@ def fewest(U, M, sets):
                     if spare < 0:
                         continue
                     b = r & -r
-                    if b not in having:
-                        having[b] = [n for n in rest if not n & b]
                     c = having[b]
                     if f.bit_count() < len(c):              # a cover needs one of the subsets in f
                         while f:
-                            b = f & -f
-                            f ^= b
+                            b = f.bit_length()
+                            f ^= flag[b]
                             x = r & of[b]
                             if x.bit_count() <= most:
                                 add(x)
